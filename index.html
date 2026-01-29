@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Audio RAG Bot</title>
+</head>
+<body>
+
+  <h2>🎤 Speak to the Bot</h2>
+
+  <button id="record">Record</button>
+  <button id="stop" disabled>Stop</button>
+
+  <p>Status: <span id="status">Idle</span></p>
+
+  <audio id="responseAudio" controls></audio>
+
+  <hr />
+
+  <h2>📄 Upload PDF</h2>
+
+  <input type="file" id="pdf" accept="application/pdf" />
+  <button id="uploadPdf">Upload PDF</button>
+
+  <p id="pdfStatus"></p>
+
+  <script>
+    let recorder;
+    let audioChunks = [];
+
+    const status = document.getElementById("status");
+    const audioPlayer = document.getElementById("responseAudio");
+    const recordBtn = document.getElementById("record");
+    const stopBtn = document.getElementById("stop");
+    const pdfStatus = document.getElementById("pdfStatus");
+
+    // ---------------- Audio Bot ----------------
+
+    recordBtn.onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorder = new MediaRecorder(stream);
+      audioChunks = [];
+
+      recorder.ondataavailable = e => audioChunks.push(e.data);
+      recorder.start();
+
+      status.textContent = "Recording...";
+      recordBtn.disabled = true;
+      stopBtn.disabled = false;
+    };
+
+    stopBtn.onclick = () => {
+      recorder.stop();
+      status.textContent = "Processing...";
+
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const formData = new FormData();
+        formData.append("file", blob, "mic.webm");
+
+        try {
+          const response = await fetch("http://127.0.0.1:8000/query", {
+            method: "POST",
+            body: formData
+          });
+
+          const audioBlob = await response.blob();
+          audioPlayer.src = URL.createObjectURL(audioBlob);
+
+          audioPlayer.oncanplaythrough = () => {
+            audioPlayer.play().catch(() => {
+              status.textContent = "Tap play to hear response";
+            });
+          };
+
+          status.textContent = "Speaking...";
+        } catch (err) {
+          status.textContent = "Error processing audio";
+        }
+      };
+
+      recordBtn.disabled = false;
+      stopBtn.disabled = true;
+    };
+
+    // ---------------- PDF Upload ----------------
+
+    document.getElementById("uploadPdf").onclick = async () => {
+      const fileInput = document.getElementById("pdf");
+
+      if (!fileInput.files.length) {
+        pdfStatus.textContent = "Please select a PDF file.";
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+
+      pdfStatus.textContent = "Uploading and processing PDF...";
+
+      try {
+        const response = await fetch("http://127.0.0.1:8000/upload-pdf", {
+          method: "POST",
+          body: formData
+        });
+
+        const result = await response.json();
+
+        if (response.ok) {
+          pdfStatus.textContent =
+            `PDF ingested successfully. Stored chunks: ${result.stored_chunks}`;
+        } else {
+          pdfStatus.textContent = "PDF upload failed.";
+        }
+      } catch (err) {
+        pdfStatus.textContent = "Error uploading PDF.";
+      }
+    };
+  </script>
+
+</body>
+</html>
